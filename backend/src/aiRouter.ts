@@ -146,6 +146,63 @@ async function callProvider(
   }
 }
 
+/**
+ * A broken Ollama model answers with nothing but question marks (seen on a
+ * long-running qwen2.5 on an RTX 3090). That isn't a reply, so treat it as a
+ * failed provider instead of showing it.
+ */
+function isGarbled(text: string | null): boolean {
+  const t = (text ?? "").replace(/\s/g, "");
+  return t.length >= 3 && /^[?\uFFFD]+$/.test(t);
+}
+
+/** Ollama's own API sits next to its OpenAI-compatible /v1 (default port 11434). */
+function ollamaRoot(p: Provider): string | null {
+  const base = p.baseUrl.replace(/\/+$/, "");
+  if (!/:11434(\/|$)/.test(base) && !/ollama/i.test(p.name)) return null;
+  return base.replace(/\/v1$/, "");
+}
+
+/** Unload the model so Ollama starts it fresh on the next request. */
+async function reloadOllamaModel(root: string, model: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${root}/api/generate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model, keep_alive: 0 }),
+      signal: AbortSignal.timeout(15000),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * callProvider, plus: a garbled reply from Ollama gets one fresh start of the
+ * model and a second try; anything still garbled counts as a failure, so
+ * routeChat moves on to the next provider.
+ */
+async function callProviderChecked(
+  provider: Provider,
+  messages: ChatMessage[],
+  timeoutMs: number,
+  withTools: boolean
+): Promise<{ content: string | null; toolCalls: ToolCall[] }> {
+  const first = await callProvider(provider, messages, timeoutMs, withTools);
+  if (!isGarbled(first.content)) return first;
+  const root = ollamaRoot(provider);
+  if (root && (await reloadOllamaModel(root, provider.model))) {
+    console.warn(`[HERA] "${provider.name}" replied with only question marks; reloaded ${provider.model} and trying again.`);
+    const second = await callProvider(provider, messages, timeoutMs, withTools);
+    if (!isGarbled(second.content)) return second;
+  }
+  throw new Error(
+    `${provider.model} replied with only question marks` +
+      (root ? " even after a reload; restart Ollama on that machine" : "")
+  );
+}
+
 const TOOL_NAMES = new Set(TOOLS.map((t) => t.function.name));
 
 /**
@@ -288,7 +345,7 @@ export async function routeChat(userMessages: ChatMessage[]): Promise<ChatResult
       while (round <= MAX_TOOL_ROUNDS) {
         // once a proposal exists, take the tools away — one proposal at a time
         const withTools = round < MAX_TOOL_ROUNDS && !pendingAction;
-        const { content, toolCalls } = await callProvider(
+        const { content, toolCalls } = await callProviderChecked(
           p, messages, settings.requestTimeoutMs, withTools
         );
 
@@ -329,10 +386,60 @@ export async function routeChat(userMessages: ChatMessage[]): Promise<ChatResult
   throw new Error(`All providers failed. ${errors.join(" | ")}`);
 }
 
+export interface ModelInfo {
+  id: string;
+  ownedBy?: string;
+  /** the provider says it costs nothing (OpenRouter-style pricing of 0, or an id ending in ":free") */
+  free: boolean;
+  /** an Ollama server (port 11434): runs on your own hardware */
+  local: boolean;
+  /** looks like a chat model (not speech, embeddings, moderation or guard models) */
+  chat: boolean;
+}
+
+const NON_CHAT = /whisper|tts|orpheus|speech|transcri|embed|rerank|moderation|guard|dall-e|image-gen/i;
+
+/** Ask an OpenAI-compatible provider which models this key can use (GET {baseUrl}/models). */
+export async function listModels(p: { baseUrl: string; apiKey?: string }): Promise<ModelInfo[]> {
+  const base = p.baseUrl.replace(/\/+$/, "");
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    let res: Response;
+    try {
+      res = await fetch(`${base}/models`, {
+        headers: { Authorization: `Bearer ${p.apiKey || "ollama"}` },
+        signal: controller.signal,
+      });
+    } catch (err) {
+      if (controller.signal.aborted) throw new Error(`no reply within 15 s from ${base}`);
+      const cause = (err as { cause?: { code?: string; message?: string } })?.cause;
+      throw new Error(`can't reach ${base} (${cause?.code || cause?.message || (err instanceof Error ? err.message : String(err))})`);
+    }
+    if (!res.ok) {
+      const t = await res.text().catch(() => "");
+      throw new Error(`${res.status}: ${t.slice(0, 160)}`);
+    }
+    const data = (await res.json()) as { data?: Record<string, unknown>[]; models?: Record<string, unknown>[] };
+    const local = /:11434(\/|$)/.test(base);
+    return (data.data || data.models || [])
+      .map((m) => {
+        const id = String(m.id ?? m.name ?? "");
+        const price = m.pricing as { prompt?: unknown; completion?: unknown } | undefined;
+        const free = id.endsWith(":free") || (!!price && Number(price.prompt) === 0 && Number(price.completion) === 0);
+        return { id, ownedBy: m.owned_by ? String(m.owned_by) : undefined, free, local, chat: !NON_CHAT.test(id) };
+      })
+      .filter((m) => m.id)
+      .sort((a, b) => Number(b.chat) - Number(a.chat) || a.id.localeCompare(b.id));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function testProvider(p: Provider): Promise<{ ok: boolean; detail: string }> {
   try {
-    const { content } = await callProvider(
-      p, [{ role: "user", content: "Reply with the single word: ok" }], 15000, false
+    const { content } = await callProviderChecked(
+      p, [{ role: "user", content: "Reply with the single word: ok" }], 30000, false
     );
     health[p.name] = "up";
     return { ok: true, detail: `connected · ${(content || "").trim().slice(0, 40)}` };

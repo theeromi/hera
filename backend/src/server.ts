@@ -2,7 +2,7 @@ import express from "express";
 import cors from "cors";
 import { readFileSync, existsSync } from "node:fs";
 import path from "node:path";
-import { routeChat, testProvider, providerHealth, type ChatMessage } from "./aiRouter.js";
+import { routeChat, testProvider, providerHealth, listModels, type ChatMessage } from "./aiRouter.js";
 import { loadSettings, saveSettings, type Settings, type Provider } from "./settingsStore.js";
 import { getHomelabState, loadHosts, saveHosts } from "./connectors/hostRegistry.js";
 import { readHost, type HostConfig } from "./connectors/sshConnector.js";
@@ -27,7 +27,7 @@ const PORT = parseInt(process.env.PORT || "8787", 10);
 
 // ── health / status ─────────────────────────────────────────────
 app.get("/health", (_req, res) => {
-  res.json({ ok: true, service: "hera-backend", version: "0.4.0" });
+  res.json({ ok: true, service: "hera-backend", version: "0.5.0" });
 });
 
 app.get("/status", async (_req, res) => {
@@ -56,12 +56,32 @@ app.put("/settings", async (req, res) => {
   }
 });
 
+/** Editing a saved provider: a blank key in the form means "keep the saved one", which stays on the server. */
+async function withSavedKey<T extends { id?: string; apiKey?: string }>(p: T): Promise<T> {
+  if (p?.id && !p.apiKey) {
+    const saved = (await loadSettings()).providers.find((x) => x.id === p.id);
+    if (saved) return { ...p, apiKey: saved.apiKey };
+  }
+  return p;
+}
+
 app.post("/providers/test", async (req, res) => {
-  const p = req.body as Provider;
+  const p = await withSavedKey(req.body as Provider);
   if (!p?.baseUrl || !p?.model) {
     return res.status(400).json({ ok: false, detail: "Provider needs baseUrl and model." });
   }
   res.json(await testProvider(p));
+});
+
+/** The models a provider offers this key, for the model picker in Settings. */
+app.post("/providers/models", async (req, res) => {
+  const p = await withSavedKey(req.body as { id?: string; baseUrl?: string; apiKey?: string });
+  if (!p?.baseUrl) return res.status(400).json({ error: "Provider needs a base url." });
+  try {
+    res.json({ models: await listModels({ baseUrl: p.baseUrl, apiKey: p.apiKey }) });
+  } catch (err) {
+    res.json({ error: err instanceof Error ? err.message : String(err) });
+  }
 });
 
 // ── memory (HERA.md) ────────────────────────────────────────────
