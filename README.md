@@ -25,9 +25,11 @@ proposals locally.
 
 ```
 hera/
-├── docker-compose.yml        backend on :8787, nginx-served frontend on :8080
+├── Dockerfile                one image: backend + console on :8787, data in /data
+├── docker-compose.yml        pulls ghcr.io/theeromi/hera, mounts ./data and HERA's SSH key
+├── .env.example              your user, key path and ids for docker-compose.yml
+├── .github/workflows/        builds, smoke-tests and publishes the image (amd64 + arm64)
 ├── backend/
-│   ├── Dockerfile            node:22-alpine, builds TS, volume at /app/data
 │   ├── package.json          express + cors; tsx/tsc for dev and build
 │   ├── tsconfig.json
 │   ├── .env.example          template (see "Configuration" — .env is NOT auto-loaded)
@@ -44,7 +46,7 @@ hera/
 ```
 
 Not in git (see [`.gitignore`](.gitignore) and [backend/.gitignore](backend/.gitignore)):
-`node_modules/`, `dist/`, `.env` files, ZIP archives, and **`backend/data/`**.
+`node_modules/`, `dist/`, `.env` files, ZIP archives, **`backend/data/`** and the Docker `data/` folder.
 The data directory may contain provider keys, host addresses, conversations,
 action history, and operator memory. Do not commit it.
 
@@ -54,29 +56,61 @@ action history, and operator memory. Do not commit it.
 - At least one OpenAI-compatible AI provider — a local [Ollama](https://ollama.com)
   instance and/or a cloud API key
 
-## Quick start
+## Quick start (Docker)
+
+HERA runs as one small container that serves the web console and the backend on port `8787`.
+The image is on `ghcr.io/theeromi/hera`, built for both ARM (arm64, Raspberry Pi) and x86 (amd64).
+
+1. **Give HERA its SSH key** (once, on the machine that will run HERA). The setup script makes
+   `~/.ssh/hera_key` and copies it to each host you want HERA to read:
+   ```bash
+   ./scripts/hera-setup-host.sh
+   ```
+   A container can't look at its own host directly, so HERA reads this machine over SSH too.
+   Add HERA's key to this machine once:
+   ```bash
+   cat ~/.ssh/hera_key.pub >> ~/.ssh/authorized_keys
+   ```
+
+2. **Make a folder for HERA** with `docker-compose.yml` and `.env.example` from this repo in it:
+   ```bash
+   mkdir -p ~/hera-docker/data && cd ~/hera-docker
+   cp .env.example .env    # then edit .env: your user, the full path to the key, id -u / id -g
+   ```
+   Use full paths in `.env`. With `sudo docker compose`, `~` and `$USER` point at root, not you.
+
+3. **Start it:**
+   ```bash
+   docker compose up -d
+   ```
+   Open `http://<this-machine>:8787`, then **Settings → AI Providers**: point HERA at your Ollama
+   (base URL `http://YOUR-OLLAMA-IP:11434/v1`, model e.g. `qwen2.5:14b`, API key `ollama`), press
+   **Test**, then **Add provider**. Add a cloud provider with a higher priority number to get
+   automatic fallback.
+
+**Upgrade:** `docker compose pull && docker compose up -d`. Your settings stay in `./data`.
+
+HERA creates a default local host entry on first run. Configure additional hosts through the
+`/hosts` API and assign each a policy: `readonly` blocks actions, while `guarded` and `sandbox`
+require operator approval. The default policy for hosts without an explicit value is `guarded`.
+
+To build the image yourself instead of pulling it, uncomment `build: .` in `docker-compose.yml`
+and run `docker compose up -d --build` from a clone of this repo.
+
+### Moving from `hera-ctl.sh` (dev mode) to Docker
+
+Your settings, hosts, conversations and memory are in `~/hera/backend/data`. Copy them over, stop
+the old processes, start the container:
 
 ```bash
-git clone https://github.com/theeromi/hera.git
-cd hera
-docker compose up -d --build
+cp -a ~/hera/backend/data/. ~/hera-docker/data/
+~/hera/scripts/hera-ctl.sh stop
+cd ~/hera-docker && docker compose up -d
 ```
 
-- Web console: `http://<host>:8080`
-- Backend API: `http://<host>:8787`
-
-Then open **Settings → AI Providers**, point HERA at your Ollama (base URL
-`http://YOUR-OLLAMA-IP:11434/v1`, model e.g. `qwen2.5:14b`, API key `ollama`),
-press **Test**, then **Add provider**. Add a cloud provider with a higher
-priority number to get automatic fallback.
-
-HERA creates a default local host entry on first run. Configure additional
-hosts through the `/hosts` API and assign each a policy: `readonly` blocks
-actions, while `guarded` and `sandbox` require operator approval. The default
-policy for hosts without an explicit value is `guarded`.
-
-> The console connects to port `8787` on the same hostname serving the page.
-> When opening the HTML directly, it uses `http://localhost:8787`.
+Hosts you set up before keep their saved key path (`/home/<you>/.ssh/hera_key`); inside the
+container HERA uses the mounted key instead whenever that path doesn't exist, so nothing needs
+re-entering. The console moves from port `8080` to `8787`.
 
 ## Running without Docker
 
@@ -92,11 +126,10 @@ Serve `frontend/index.html` with any static server, or just open the file.
 
 **Providers, appearance, and the system prompt are configured in the UI** and
 persisted to `settings.json` in the data directory. Under Docker that directory
-is the named volume `hera-data`, so it survives rebuilds — and it is *not* the
-`backend/data/` folder in your working tree.
+is `./data` next to `docker-compose.yml`, so it survives upgrades — and it is *not*
+the `backend/data/` folder in your working tree.
 
-Only four environment variables are read, and only to seed defaults on first
-run, before any settings file exists:
+These four seed defaults on first run, before any settings file exists:
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -104,6 +137,17 @@ run, before any settings file exists:
 | `HERA_DATA_DIR` | `./data` | Where `settings.json` is written |
 | `LOCAL_AI_BASE_URL` | `http://YOUR-OLLAMA-HOST:11434/v1` | Seeds the default local provider |
 | `LOCAL_AI_MODEL` | `qwen2.5:14b` | Seeds the default local provider's model |
+
+The Docker setup adds these (all optional outside Docker; `docker-compose.yml` sets them):
+
+| Variable | Set by compose to | Purpose |
+|---|---|---|
+| `HERA_FRONTEND_DIR` | `/app/frontend` (in the image) | Serve the console at `/` on the backend's port |
+| `HERA_SSH_KEY` | `/keys/hera_key` | Key used when a host's saved key path doesn't exist |
+| `HERA_KNOWN_HOSTS` | `/data/known_hosts` | Where remembered host keys are kept |
+| `HERA_LOCAL_SSH_HOST` | `host.docker.internal` | Read the "local" host over SSH instead of inside the container |
+| `HERA_LOCAL_SSH_USER` | `HERA_HOST_USER` from `.env` | User for that SSH login |
+| `HERA_LOCAL_SSH_PORT` | (default `22`) | Port for that SSH login |
 
 ⚠️ **`.env` files are not loaded.** `dotenv` is listed as a dependency but is
 never imported, so these must be set in the real environment — `docker-compose.yml`

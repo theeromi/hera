@@ -403,8 +403,9 @@
 
 <script>
   // point this at your HERA backend
-  const API = location.protocol === 'file:'
-    ? 'http://localhost:8787'
+  // (the Docker image sets window.HERA_API = "" so the page calls the API on its own address)
+  const API = typeof window.HERA_API === 'string' ? window.HERA_API
+    : location.protocol === 'file:' ? 'http://localhost:8787'
     : `${location.protocol}//${location.hostname}:8787`;
 
   // ---- view switching ----
