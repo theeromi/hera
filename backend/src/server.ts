@@ -24,10 +24,12 @@ app.use(cors());
 app.use(express.json({ limit: "1mb" }));
 
 const PORT = parseInt(process.env.PORT || "8787", 10);
+// The version lives only in backend/package.json (next to dist/ in the image, next to src/ in a checkout).
+const VERSION: string = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 
 // ── health / status ─────────────────────────────────────────────
 app.get("/health", (_req, res) => {
-  res.json({ ok: true, service: "hera-backend", version: "0.5.0" });
+  res.json({ ok: true, service: "hera-backend", version: VERSION });
 });
 
 app.get("/status", async (_req, res) => {
@@ -236,5 +238,5 @@ if (FRONTEND_DIR && existsSync(path.join(FRONTEND_DIR, "index.html"))) {
 }
 
 app.listen(PORT, () => {
-  console.log(`[HERA] backend listening on ${PORT}${FRONTEND_DIR ? " (console at /)" : ""}`);
+  console.log(`[HERA] v${VERSION} backend listening on ${PORT}${FRONTEND_DIR ? " (console at /)" : ""}`);
 });

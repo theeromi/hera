@@ -70,7 +70,12 @@
   .nav .ic{width:14px;text-align:center;flex:0 0 auto}
   .nav .lb-s{display:none}
   .rail .spacer{flex:1}
-  .rail .foot{padding:12px 20px;font-size:9px;color:var(--text-dim);letter-spacing:1px}
+  .rail .foot{padding:12px 20px;font-size:9px;color:var(--text-dim);letter-spacing:1px;line-height:1.8}
+  .rail .foot a{color:inherit;text-decoration:none}
+  .rail .foot a:hover{color:var(--phosphor)}
+  .about{margin:18px 2px 4px;font-size:10px;color:var(--text-dim);letter-spacing:1px}
+  .about a{color:inherit}
+  .about a:hover{color:var(--phosphor)}
 
   .view{flex:1;min-width:0;display:none;flex-direction:column}
   .view.active{display:flex}
@@ -292,7 +297,7 @@
         <div class="nav" data-v="homelab"><span class="ic">◈</span><span class="lb">homelab</span></div>
         <div class="nav" data-v="integ"><span class="ic">⇄</span><span class="lb">integrations</span><span class="lb-s">integ</span></div>
         <div class="spacer"></div>
-        <div class="foot">v0.1.0</div>
+        <div class="foot"><a id="hera-ver" href="https://github.com/theeromi/hera/tags" target="_blank" rel="noopener" title="HERA releases">v…</a><br>by <a href="https://www.youtube.com/@CodeWithRomii" target="_blank" rel="noopener">CodeWithRomi</a></div>
       </div>
 
       <!-- DASHBOARD -->
@@ -344,7 +349,7 @@
       <div class="view" data-view="settings">
         <div class="pad">
           <div class="h">settings</div>
-          <div class="hsub">configure HERA — no file editing required</div>
+          <div class="hsub">configure HERA here, no file editing required</div>
 
           <div class="card"><h3>ai providers</h3>
             <div id="providerList"></div>
@@ -388,7 +393,7 @@
 
           <div class="card"><h3>memory · HERA.md</h3>
             <div style="color:var(--text-dim);font-size:11px;margin-bottom:10px">
-              Always loaded into HERA's context. Facts, rules, preferences — edit freely.</div>
+              Always loaded into HERA's context. Facts, rules, preferences: edit freely.</div>
             <textarea id="mem-editor" spellcheck="false"
               style="width:100%;min-height:180px;background:var(--rack);color:var(--text);
               border:1px solid var(--edge-lit);border-radius:6px;padding:10px;
@@ -396,6 +401,7 @@
             <div style="margin-top:10px"><button class="btn p" onclick="saveMemory()">save memory</button>
               <span id="mem-status" style="font-size:10px;color:var(--text-dim);margin-left:10px"></span></div>
           </div>
+          <div class="about">HERA <span class="hera-ver">v…</span> · by <a href="https://www.youtube.com/@CodeWithRomii" target="_blank" rel="noopener">CodeWithRomi</a> · <a href="https://github.com/theeromi/hera" target="_blank" rel="noopener">source</a></div>
         </div>
       </div>
 
@@ -417,7 +423,7 @@
       <div class="view" data-view="integ">
         <div class="pad">
           <div class="h">integrations</div>
-          <div class="hsub">connect HERA to your homelab — unlocking across the series</div>
+          <div class="hsub">connect HERA to your homelab, unlocking across the series</div>
           <div class="card">
             <div class="provider integ"><span class="ic" style="color:var(--phosphor)">⇄</span>
               <div class="pn"><div class="nm">Webhooks</div><div class="md">let other services trigger HERA</div></div>
@@ -500,7 +506,7 @@
     return out.join('');
   }
   let heraVersion='';
-  fetch(`${API}/health`).then(r=>r.json()).then(h=>{ heraVersion=h.version||''; const b=screen.querySelector('.boot .hera');
+  fetch(`${API}/health`).then(r=>r.json()).then(h=>{ heraVersion=h.version||''; const vt=heraVersion?'v'+heraVersion:'v?'; const fv=document.getElementById('hera-ver'); if(fv) fv.textContent=vt; document.querySelectorAll('.hera-ver').forEach(e=>e.textContent=vt); const b=screen.querySelector('.boot .hera');
     if(b && heraVersion && !b.nextSibling?.textContent?.includes('v'+heraVersion)) b.insertAdjacentText('afterend',' v'+heraVersion+' ·'); }).catch(()=>{});
   function bootLine(){
     screen.innerHTML=`<div class="boot"><span class="hera">HERA</span> ${heraVersion?'v'+esc(heraVersion)+' · ':''}unit online<br>
@@ -530,9 +536,9 @@
       if(el) el.outerHTML='';
       actionCard(a);
       line('hera','hera',a.status==='executed'
-        ? `✔ executed — ${a.action} ${a.container} on ${a.hostName}${a.result?` · ${String(a.result).slice(0,80)}`:''}`
-        : a.status==='denied' ? `✕ denied — no action taken`
-        : `⚠ ${a.status}${a.result?` — ${String(a.result).slice(0,120)}`:''}`);
+        ? `✔ executed: ${a.action} ${a.container} on ${a.hostName}${a.result?` · ${String(a.result).slice(0,80)}`:''}`
+        : a.status==='denied' ? `✕ denied, no action taken`
+        : `⚠ ${a.status}${a.result?`: ${String(a.result).slice(0,120)}`:''}`);
       loadHomelab(true);
     }catch(e){ line('hera','hera','⚠ backend unreachable'); }
   }
@@ -583,7 +589,7 @@
       line('hera','hera',d.message.content,true);
       if(d.pendingAction) actionCard(d.pendingAction);
       loadConvos_titleOnly();
-    }catch(e){ screen.lastElementChild.remove(); line('hera','hera','⚠ backend unreachable — is HERA running on :8787?'); }
+    }catch(e){ screen.lastElementChild.remove(); line('hera','hera','⚠ backend unreachable. Is HERA running on :8787?'); }
   }
   async function loadConvos_titleOnly(){
     try{
@@ -751,7 +757,7 @@
       el.innerHTML = d.hosts.map(h=>{
         if(!h.reachable){
           return `<div class="card"><h3><span class="dot" style="display:inline-block;margin-right:8px"></span>${h.name}</h3>
-            <div style="color:var(--down);font-size:12px">unreachable${h.error?` — ${h.error}`:''}</div></div>`;
+            <div style="color:var(--down);font-size:12px">unreachable${h.error?`: ${h.error}`:''}</div></div>`;
         }
         const disks = h.disks.map(dk=>{
           const col = dk.usedPercent>=90?'var(--down)':dk.usedPercent>=75?'var(--warn)':'var(--live)';
@@ -767,14 +773,14 @@
           : '<span style="color:var(--text-dim);font-size:11px">no containers</span>';
 
         const mem = (h.memoryTotalMb&&h.memoryUsedMb)
-          ? `${Math.round(h.memoryUsedMb/1024*10)/10}G / ${Math.round(h.memoryTotalMb/1024*10)/10}G` : '—';
+          ? `${Math.round(h.memoryUsedMb/1024*10)/10}G / ${Math.round(h.memoryTotalMb/1024*10)/10}G` : '-';
 
         return `<div class="card">
           <h3><span class="dot on" style="display:inline-block;margin-right:8px"></span>${h.name}
             <span style="color:var(--text-dim);font-weight:400;letter-spacing:0;text-transform:none"> · ${h.hostname||''}</span></h3>
           <div class="grid" style="margin-bottom:14px">
-            <div class="stat"><div class="k">uptime</div><div class="v" style="font-size:12px">${h.uptime||'—'}</div></div>
-            <div class="stat"><div class="k">load</div><div class="v" style="font-size:12px">${h.loadAvg??'—'}</div></div>
+            <div class="stat"><div class="k">uptime</div><div class="v" style="font-size:12px">${h.uptime||'-'}</div></div>
+            <div class="stat"><div class="k">load</div><div class="v" style="font-size:12px">${h.loadAvg??'-'}</div></div>
             <div class="stat"><div class="k">memory</div><div class="v" style="font-size:12px">${mem}</div></div>
             <div class="stat"><div class="k">containers</div><div class="v" style="font-size:12px">${h.containers.length}</div></div>
           </div>

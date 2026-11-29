@@ -5,7 +5,6 @@
 **/dist
 scripts
 .run
-.claude
 .backup-pre-ep3-*
 *.zip
 *.md
