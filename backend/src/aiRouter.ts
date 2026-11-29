@@ -103,15 +103,26 @@ async function callProvider(
     };
     if (withTools) body.tools = TOOLS;
 
-    const res = await fetch(`${provider.baseUrl}/chat/completions`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${provider.apiKey}`,
-      },
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    });
+    let res: Response;
+    try {
+      res = await fetch(`${provider.baseUrl}/chat/completions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${provider.apiKey}`,
+        },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+    } catch (err) {
+      // say what happened instead of "This operation was aborted" / "fetch failed"
+      if (controller.signal.aborted) {
+        throw new Error(`no reply within ${Math.round(timeoutMs / 1000)} s from ${provider.baseUrl}`);
+      }
+      const cause = (err as { cause?: { code?: string; message?: string } })?.cause;
+      const why = cause?.code || cause?.message || (err instanceof Error ? err.message : String(err));
+      throw new Error(`can't reach ${provider.baseUrl} (${why})`);
+    }
     if (!res.ok) {
       const t = await res.text().catch(() => "");
       throw new Error(`${res.status}: ${t.slice(0, 160)}`);

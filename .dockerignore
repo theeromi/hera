@@ -1,0 +1,19 @@
+.git
+.github
+**/.DS_Store
+**/node_modules
+**/dist
+scripts
+.run
+.claude
+.backup-pre-ep3-*
+*.zip
+*.md
+
+# Your settings, API keys and SSH keys never go into an image.
+data
+**/data
+.env
+.env.*
+!.env.example
+*.pem

@@ -1,5 +1,6 @@
 import { exec } from "node:child_process";
 import { promisify } from "node:util";
+import { existsSync } from "node:fs";
 import os from "node:os";
 
 const run = promisify(exec);
@@ -80,15 +81,40 @@ export interface HostState {
   readAt: string;
 }
 
+// ── running in Docker (all optional; without them HERA behaves as before) ────
+// HERA_SSH_KEY        key to use when a host's saved keyPath doesn't exist here
+//                     (hosts set up on the Pi keep /home/<you>/.ssh/hera_key)
+// HERA_KNOWN_HOSTS    where remembered host keys are kept (default: ~/.ssh/known_hosts)
+// HERA_LOCAL_SSH_HOST read the "local" host over SSH at this address instead of running
+//                     commands in the container (Docker: host.docker.internal)
+// HERA_LOCAL_SSH_USER / HERA_LOCAL_SSH_PORT  user and port for that SSH login
+const KEY_OVERRIDE = process.env.HERA_SSH_KEY;
+const KNOWN_HOSTS = process.env.HERA_KNOWN_HOSTS;
+const LOCAL_SSH_HOST = process.env.HERA_LOCAL_SSH_HOST;
+const LOCAL_SSH_USER = process.env.HERA_LOCAL_SSH_USER;
+const LOCAL_SSH_PORT = parseInt(process.env.HERA_LOCAL_SSH_PORT || "22", 10);
+
+/** Quote one shell word, so a host's user, address or key path can't add shell syntax. */
+const shq = (s: string) => "'" + String(s).replace(/'/g, "'\\''") + "'";
+
+function keyFor(host: HostConfig): string {
+  if (host.keyPath && existsSync(host.keyPath)) return host.keyPath;
+  return KEY_OVERRIDE || host.keyPath;
+}
+
 /** Wrap a command for a host: run locally on HERA's own machine, else SSH.
  *  Single-quoted for the remote so $vars expand THERE, not on HERA's host. */
 function hostCommand(host: HostConfig, cmd: string): string {
-  if (host.isLocal) return cmd;
-  const quoted = "'" + cmd.replace(/'/g, "'\\''") + "'";
+  if (host.isLocal && !LOCAL_SSH_HOST) return cmd;
+  const address = host.isLocal ? LOCAL_SSH_HOST! : host.address;
+  const user = host.isLocal ? LOCAL_SSH_USER || host.user : host.user;
+  const port = host.isLocal ? LOCAL_SSH_PORT : Number(host.port) || 22;
+  const knownHosts = KNOWN_HOSTS ? `-o UserKnownHostsFile=${shq(KNOWN_HOSTS)} ` : "";
   return (
-    `ssh -i ${host.keyPath} -p ${host.port} ` +
-    `-o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new ` +
-    `${host.user}@${host.address} ${quoted}`
+    `ssh -i ${shq(keyFor(host))} -p ${port} ` +
+    `-o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR ` +
+    knownHosts +
+    `${shq(`${user}@${address}`)} ${shq(cmd)}`
   );
 }
 
@@ -160,7 +186,10 @@ export async function readHost(host: HostConfig): Promise<HostState> {
       containers: parseContainers(docker || ""),
     };
   } catch (err) {
-    return { ...base, error: err instanceof Error ? err.message.slice(0, 200) : String(err) };
+    // ssh's own message (stderr) says why; the error message starts with the whole command
+    const e = err as { stderr?: string; killed?: boolean; message?: string };
+    const why = e?.killed ? "timed out" : (e?.stderr || "").trim() || e?.message || String(err);
+    return { ...base, error: why.slice(-200) };
   }
 }
 
@@ -198,11 +227,16 @@ export async function getContainerLogs(
   return stdout;
 }
 
+/** The current user's name; in a container running as a bare uid there may be none. */
+function currentUser(): string {
+  try { return os.userInfo().username; } catch { return process.env.USER || "hera"; }
+}
+
 export function localHostDefault(): HostConfig {
   return {
     id: "hera-host",
     name: `${os.hostname()} (HERA host)`,
-    user: os.userInfo().username,
+    user: currentUser(),
     address: "localhost",
     port: 22,
     keyPath: `${os.homedir()}/.ssh/hera_key`,
