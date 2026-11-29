@@ -27,3 +27,6 @@ Thumbs.db
 *.zip
 .backup-pre-ep3-*/
 .claude/settings.json
+
+# Docker data folder (settings, keys, hosts) when running from this folder
+/data/

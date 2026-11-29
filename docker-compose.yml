@@ -1,28 +1,47 @@
+# HERA. First time: copy .env.example to .env and fill it in (see the README), make the data folder, then
+#   docker compose up -d
+# and open http://<this-host>:8787
+# Upgrade with `docker compose pull && docker compose up -d`.
+
 services:
-  hera-backend:
-    build: ./backend
-    container_name: hera-backend
+  hera:
+    image: ghcr.io/theeromi/hera:latest
+    # To build from this copy of the source instead, uncomment `build` and run `docker compose up -d --build`.
+    # build: .
+    container_name: hera
+    hostname: hera
     restart: unless-stopped
     ports:
       - "8787:8787"
-    volumes:
-      - hera-data:/app/data
     environment:
-      - PORT=8787
-      # optional seed values (UI overrides these once saved):
-      - LOCAL_AI_BASE_URL=http://YOUR-OLLAMA-HOST:11434/v1
-      - LOCAL_AI_MODEL=qwen2.5:14b
-
-  hera-web:
-    image: nginx:alpine
-    container_name: hera-web
-    restart: unless-stopped
-    ports:
-      - "8080:80"
+      TZ: "${TZ:-America/New_York}"
+      # Only used on the very first start, before settings.json exists. After that the web UI is the
+      # only place providers are configured.
+      LOCAL_AI_BASE_URL: "${LOCAL_AI_BASE_URL:-http://YOUR-OLLAMA-HOST:11434/v1}"
+      LOCAL_AI_MODEL: "${LOCAL_AI_MODEL:-qwen2.5:14b}"
+      # HERA's SSH key, mounted read-only below. Used for every host whose saved key path doesn't exist
+      # inside the container (so hosts set up before Docker keep working).
+      HERA_SSH_KEY: /keys/hera_key
+      # Remembered host keys live with the rest of HERA's data.
+      HERA_KNOWN_HOSTS: /data/known_hosts
+      # A container can't look at its own host directly, so HERA reads the machine it runs on over SSH,
+      # like any other host. One-time setup on this machine: add HERA's public key to authorized_keys
+      # (see the README).
+      HERA_LOCAL_SSH_HOST: host.docker.internal
+      HERA_LOCAL_SSH_USER: "${HERA_HOST_USER:?set HERA_HOST_USER in .env}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
-      - ./frontend:/usr/share/nginx/html:ro
-    depends_on:
-      - hera-backend
-
-volumes:
-  hera-data:
+      # settings.json (provider API keys), hosts, conversations, memory, actions, known_hosts
+      - ./data:/data
+      - "${HERA_SSH_KEY_FILE:?set HERA_SSH_KEY_FILE in .env}:/keys/hera_key:ro"
+    # Runs as your user, so it can read your SSH key and write ./data.
+    user: "${HERA_UID:-1000}:${HERA_GID:-1000}"
+    # Nothing but /data is writable, and the process can't gain privileges.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true

@@ -1,5 +1,7 @@
 import express from "express";
 import cors from "cors";
+import { readFileSync, existsSync } from "node:fs";
+import path from "node:path";
 import { routeChat, testProvider, providerHealth, type ChatMessage } from "./aiRouter.js";
 import { loadSettings, saveSettings, type Settings, type Provider } from "./settingsStore.js";
 import { getHomelabState, loadHosts, saveHosts } from "./connectors/hostRegistry.js";
@@ -25,7 +27,7 @@ const PORT = parseInt(process.env.PORT || "8787", 10);
 
 // ── health / status ─────────────────────────────────────────────
 app.get("/health", (_req, res) => {
-  res.json({ ok: true, service: "hera-backend", version: "0.3.0" });
+  res.json({ ok: true, service: "hera-backend", version: "0.4.0" });
 });
 
 app.get("/status", async (_req, res) => {
@@ -198,6 +200,21 @@ app.post("/chat", async (req, res) => {
   }
 });
 
+// ── web console (Docker image: one port for the page and the API) ─────────────
+// With HERA_FRONTEND_DIR set, the backend serves frontend/index.html at / and tells
+// the page to call the API on the same address. Without it, serve the page yourself
+// as before (hera-ctl.sh, nginx, or open the file).
+const FRONTEND_DIR = process.env.HERA_FRONTEND_DIR;
+if (FRONTEND_DIR && existsSync(path.join(FRONTEND_DIR, "index.html"))) {
+  const page = readFileSync(path.join(FRONTEND_DIR, "index.html"), "utf-8").replace(
+    "</head>",
+    '<script>window.HERA_API = "";</script>\n</head>'
+  );
+  app.get(["/", "/index.html"], (_req, res) => {
+    res.type("html").send(page);
+  });
+}
+
 app.listen(PORT, () => {
-  console.log(`[HERA] backend listening on ${PORT}`);
+  console.log(`[HERA] backend listening on ${PORT}${FRONTEND_DIR ? " (console at /)" : ""}`);
 });
