@@ -186,7 +186,10 @@ export async function readHost(host: HostConfig): Promise<HostState> {
       containers: parseContainers(docker || ""),
     };
   } catch (err) {
-    return { ...base, error: err instanceof Error ? err.message.slice(0, 200) : String(err) };
+    // ssh's own message (stderr) says why; the error message starts with the whole command
+    const e = err as { stderr?: string; killed?: boolean; message?: string };
+    const why = e?.killed ? "timed out" : (e?.stderr || "").trim() || e?.message || String(err);
+    return { ...base, error: why.slice(-200) };
   }
 }
 
