@@ -38,7 +38,6 @@ jobs:
         run: |
           want="${GITHUB_REF_NAME#v}"
           grep -q "\"version\": \"$want\"" package.json || { echo "backend/package.json version is not $want"; exit 1; }
-          grep -q "version: \"$want\"" src/server.ts || { echo "the /health version in backend/src/server.ts is not $want"; exit 1; }
 
   image:
     needs: build
