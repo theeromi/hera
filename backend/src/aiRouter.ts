@@ -329,6 +329,56 @@ export async function routeChat(userMessages: ChatMessage[]): Promise<ChatResult
   throw new Error(`All providers failed. ${errors.join(" | ")}`);
 }
 
+export interface ModelInfo {
+  id: string;
+  ownedBy?: string;
+  /** the provider says it costs nothing (OpenRouter-style pricing of 0, or an id ending in ":free") */
+  free: boolean;
+  /** an Ollama server (port 11434): runs on your own hardware */
+  local: boolean;
+  /** looks like a chat model (not speech, embeddings, moderation or guard models) */
+  chat: boolean;
+}
+
+const NON_CHAT = /whisper|tts|orpheus|speech|transcri|embed|rerank|moderation|guard|dall-e|image-gen/i;
+
+/** Ask an OpenAI-compatible provider which models this key can use (GET {baseUrl}/models). */
+export async function listModels(p: { baseUrl: string; apiKey?: string }): Promise<ModelInfo[]> {
+  const base = p.baseUrl.replace(/\/+$/, "");
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    let res: Response;
+    try {
+      res = await fetch(`${base}/models`, {
+        headers: { Authorization: `Bearer ${p.apiKey || "ollama"}` },
+        signal: controller.signal,
+      });
+    } catch (err) {
+      if (controller.signal.aborted) throw new Error(`no reply within 15 s from ${base}`);
+      const cause = (err as { cause?: { code?: string; message?: string } })?.cause;
+      throw new Error(`can't reach ${base} (${cause?.code || cause?.message || (err instanceof Error ? err.message : String(err))})`);
+    }
+    if (!res.ok) {
+      const t = await res.text().catch(() => "");
+      throw new Error(`${res.status}: ${t.slice(0, 160)}`);
+    }
+    const data = (await res.json()) as { data?: Record<string, unknown>[]; models?: Record<string, unknown>[] };
+    const local = /:11434(\/|$)/.test(base);
+    return (data.data || data.models || [])
+      .map((m) => {
+        const id = String(m.id ?? m.name ?? "");
+        const price = m.pricing as { prompt?: unknown; completion?: unknown } | undefined;
+        const free = id.endsWith(":free") || (!!price && Number(price.prompt) === 0 && Number(price.completion) === 0);
+        return { id, ownedBy: m.owned_by ? String(m.owned_by) : undefined, free, local, chat: !NON_CHAT.test(id) };
+      })
+      .filter((m) => m.id)
+      .sort((a, b) => Number(b.chat) - Number(a.chat) || a.id.localeCompare(b.id));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function testProvider(p: Provider): Promise<{ ok: boolean; detail: string }> {
   try {
     const { content } = await callProvider(

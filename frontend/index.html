@@ -89,6 +89,20 @@
   .who{font-size:10px;letter-spacing:2px;text-transform:uppercase;margin-bottom:5px}
   .who.hera{color:var(--phosphor)}.who.op{color:var(--user-ink)}
   .msg{line-height:1.65;white-space:pre-wrap;word-wrap:break-word}
+  /* HERA's replies, rendered from markdown */
+  .msg.md{white-space:normal}
+  .msg.md p{margin:0 0 8px}.msg.md p:last-child{margin-bottom:0}
+  .msg.md strong{color:var(--phosphor);font-weight:600}
+  .msg.md em{font-style:italic}
+  .msg.md code{background:var(--rack);border:1px solid var(--edge);border-radius:4px;padding:0 5px;font-size:.92em;color:var(--live)}
+  .msg.md pre{background:var(--rack);border:1px solid var(--edge);border-radius:6px;padding:10px 12px;overflow-x:auto;margin:6px 0 10px}
+  .msg.md pre code{background:none;border:0;padding:0;color:var(--text);white-space:pre}
+  .msg.md ul,.msg.md ol{margin:4px 0 10px 20px;padding:0}
+  .msg.md li{margin:3px 0}
+  .msg.md li::marker{color:var(--phosphor-lo)}
+  .msg.md .mdh{color:var(--phosphor);font-size:11px;letter-spacing:2px;text-transform:uppercase;margin:12px 0 6px}
+  .msg.md .mdh:first-child{margin-top:0}
+  .msg.md a{color:var(--user-ink)}
   .entry.op{background:linear-gradient(90deg,rgba(143,184,216,.05),transparent);
     border-left:2px solid #35485c;padding:8px 0 8px 12px;margin-left:52px;border-radius:2px}
   .entry.op .gutter{flex-basis:14px}
@@ -133,6 +147,16 @@
   .provider .pn{flex:1}
   .provider .pn .nm{color:var(--text);font-size:13px}
   .provider .pn .md{color:var(--text-dim);font-size:10px;margin-top:2px}
+  .provider .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+  .btn.sm{padding:4px 9px;font-size:10px;min-height:0}
+  .models{max-height:240px;overflow:auto;border:1px solid var(--edge);border-radius:6px;margin:6px 0 12px}
+  .models button{display:flex;width:100%;justify-content:space-between;align-items:center;gap:8px;background:transparent;border:0;
+    border-bottom:1px solid var(--edge);color:var(--text);font:inherit;font-size:12px;padding:7px 10px;text-align:left;cursor:pointer}
+  .models button:last-child{border-bottom:0}
+  .models button:hover,.models button.sel{color:var(--phosphor);background:var(--panel)}
+  .tag{font-size:9px;letter-spacing:1px;text-transform:uppercase;padding:1px 6px;border-radius:8px;border:1px solid var(--edge-lit);color:var(--text-dim);margin-left:4px;white-space:nowrap}
+  .tag.free{color:var(--live);border-color:var(--live)}
+  .tag.local{color:var(--user-ink);border-color:var(--user-ink)}
   .pill{font-size:9px;letter-spacing:1px;text-transform:uppercase;padding:3px 8px;border-radius:10px;border:1px solid var(--edge-lit);color:var(--text-dim)}
   .pill.up{color:var(--live);border-color:var(--live)}
   .pill.down{color:var(--down);border-color:var(--down)}
@@ -324,15 +348,27 @@
 
           <div class="card"><h3>ai providers</h3>
             <div id="providerList"></div>
-            <div class="row" style="margin-top:14px">
+            <div class="hsub" id="np-mode" style="margin:16px 0 10px">add a provider</div>
+            <div class="row">
               <div class="field"><label>name</label><input id="np-name" placeholder="Local (Ollama)"/></div>
-              <div class="field"><label>model</label><input id="np-model" placeholder="qwen2.5:14b"/></div>
+              <div class="field" style="max-width:120px"><label>priority</label><input id="np-priority" type="number" min="1" placeholder="1 = first"/></div>
             </div>
             <div class="field"><label>base url (openai-compatible)</label><input id="np-url" placeholder="http://YOUR-OLLAMA-HOST:11434/v1"/></div>
-            <div class="field"><label>api key</label><input id="np-key" placeholder="ollama (or your cloud key)"/></div>
-            <div style="display:flex;gap:10px;margin-top:6px">
+            <div class="field"><label>api key</label><input id="np-key" type="password" autocomplete="off" placeholder="ollama (or your cloud key)"/></div>
+            <div class="field"><label>model</label>
+              <div style="display:flex;gap:8px"><input id="np-model" style="flex:1" placeholder="qwen2.5:14b"/>
+                <button class="btn" type="button" onclick="listModels()">list models</button></div>
+            </div>
+            <div id="np-models-bar" style="display:none;flex-wrap:wrap;gap:14px;align-items:center;font-size:11px;color:var(--text-dim)">
+              <span id="np-models-info"></span>
+              <label><input type="checkbox" id="np-free" onchange="renderModels()"/> free and local only</label>
+              <label><input type="checkbox" id="np-all" onchange="renderModels()"/> show non-chat models</label>
+            </div>
+            <div id="np-models" class="models" style="display:none"></div>
+            <div style="display:flex;gap:10px;margin-top:6px;flex-wrap:wrap">
               <button class="btn" onclick="testNew()">test</button>
-              <button class="btn p" onclick="addProvider()">add provider</button>
+              <button class="btn p" id="np-save" onclick="saveProvider()">add provider</button>
+              <button class="btn" id="np-cancel" style="display:none" onclick="cancelEdit()">cancel</button>
               <span id="testResult" style="align-self:center;font-size:11px;color:var(--text-dim)"></span>
             </div>
           </div>
@@ -423,14 +459,51 @@
   let convoId=null;
   function stamp(){return new Date().toTimeString().slice(0,8);}
   function line(cls,who,txt,caret){
+    const body = cls==='op' ? `<div class="msg">${esc(txt)}` : `<div class="msg md">${md(txt)}`;
     screen.insertAdjacentHTML('beforeend',
       `<div class="entry ${cls}"><div class="gutter">${cls==='op'?'›':stamp()}</div>
        <div class="body"><div class="who ${cls==='op'?'op':'hera'}">${who}</div>
-       <div class="msg">${txt.replace(/</g,'&lt;')}${caret?'<span class="caret"></span>':''}</div></div></div>`);
+       ${body}${caret?'<span class="caret"></span>':''}</div></div></div>`);
     screen.scrollTop=screen.scrollHeight;
   }
+
+  // ---- markdown for HERA's replies: everything is escaped first, then a few safe tags are added back ----
+  function esc(s){return String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+  function mdInline(s){                       // s is already escaped
+    const codes=[];
+    s=s.replace(/`([^`\n]+)`/g,(_,c)=>{codes.push(c);return `\u0000${codes.length-1}\u0000`;});
+    s=s.replace(/\*\*([^*\n]+?)\*\*/g,'<strong>$1</strong>')
+       .replace(/(^|[\s(])\*([^*\s][^*\n]*?)\*(?=[\s).,!?:;]|$)/g,'$1<em>$2</em>')
+       .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g,'<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+    return s.replace(/\u0000(\d+)\u0000/g,(_,i)=>`<code>${codes[i]}</code>`);
+  }
+  function md(text){
+    const out=[], lines=esc(text).split('\n'); let list=null, para=[];
+    const flush=()=>{ if(para.length){ out.push(`<p>${para.map(mdInline).join('<br>')}</p>`); para=[]; } };
+    const close=()=>{ if(list){ out.push(`</${list}>`); list=null; } };
+    for(let i=0;i<lines.length;i++){
+      const l=lines[i]; let m;
+      if(/^\s*```/.test(l)){                                   // fenced code block
+        flush(); close(); const buf=[];
+        while(++i<lines.length && !/^\s*```/.test(lines[i])) buf.push(lines[i]);
+        out.push(`<pre><code>${buf.join('\n')}</code></pre>`); continue;
+      }
+      if((m=l.match(/^\s*#{1,4}\s+(.*)$/))){ flush(); close(); out.push(`<div class="mdh">${mdInline(m[1])}</div>`); continue; }
+      if((m=l.match(/^\s*[-*•]\s+(.*)$/))){ flush(); if(list!=='ul'){ close(); out.push('<ul>'); list='ul'; } out.push(`<li>${mdInline(m[1])}</li>`); continue; }
+      if((m=l.match(/^\s*\d+[.)]\s+(.*)$/))){ flush(); if(list!=='ol'){ close(); out.push('<ol>'); list='ol'; } out.push(`<li>${mdInline(m[1])}</li>`); continue; }
+      if(!l.trim()){ flush(); close(); continue; }
+      if(list && /^\s{2,}\S/.test(l)){                        // a wrapped list item
+        out[out.length-1]=out[out.length-1].replace(/<\/li>$/,'<br>'+mdInline(l.trim())+'</li>'); continue; }
+      close(); para.push(l);
+    }
+    flush(); close();
+    return out.join('');
+  }
+  let heraVersion='';
+  fetch(`${API}/health`).then(r=>r.json()).then(h=>{ heraVersion=h.version||''; const b=screen.querySelector('.boot .hera');
+    if(b && heraVersion && !b.nextSibling?.textContent?.includes('v'+heraVersion)) b.insertAdjacentText('afterend',' v'+heraVersion+' ·'); }).catch(()=>{});
   function bootLine(){
-    screen.innerHTML=`<div class="boot"><span class="hera">HERA</span> v0.3.0 · unit online<br>
+    screen.innerHTML=`<div class="boot"><span class="hera">HERA</span> ${heraVersion?'v'+esc(heraVersion)+' · ':''}unit online<br>
       [<span class="ok">ok</span>] action engine ....... armed (approval required)<br>
       awaiting operator.</div>`;
   }
@@ -548,10 +621,99 @@
   }
   function renderProviders(){
     const el=document.getElementById('providerList'); if(!settings) return;
-    el.innerHTML = settings.providers.map(p=>`
+    el.innerHTML = settings.providers.map((p,i)=>`
       <div class="provider"><span class="dot ${p.enabled?'on':'idle'}"></span>
-        <div class="pn"><div class="nm">${p.name}</div><div class="md">${p.model} · ${p.baseUrl}</div></div>
-        <span class="pill ${p.enabled?'up':''}">${p.enabled?'on':'off'}</span></div>`).join('');
+        <div class="pn"><div class="nm">${esc(p.name)}<span class="tag">#${esc(p.priority)}</span></div><div class="md">${esc(p.model)} · ${esc(p.baseUrl)}</div></div>
+        <div class="acts">
+          <button class="btn sm" onclick="editProvider(${i})">edit</button>
+          <button class="btn sm" onclick="toggleProvider(${i})">${p.enabled?'turn off':'turn on'}</button>
+          <button class="btn sm" onclick="removeProvider(${i})">remove</button>
+        </div></div>`).join('');
+  }
+  let editing=null, models=[];
+  const setv=(id,v)=>{ document.getElementById(id).value = v ?? ''; };
+  function providerForm(){
+    return {name:val('np-name'),model:val('np-model'),baseUrl:val('np-url').replace(/\/+$/,''),apiKey:val('np-key'),
+            priority:parseInt(val('np-priority'),10)};
+  }
+  // What test / list models send: when editing with the key field blank, the server uses the saved key.
+  function providerRequest(){
+    const f=providerForm(), r={name:f.name,model:f.model,baseUrl:f.baseUrl,apiKey:f.apiKey};
+    if(editing!==null && !f.apiKey) r.id=settings.providers[editing].id;
+    else if(!f.apiKey) r.apiKey='ollama';
+    return r;
+  }
+  function editProvider(i){
+    const p=settings.providers[i]; editing=i;
+    setv('np-name',p.name); setv('np-model',p.model); setv('np-url',p.baseUrl); setv('np-key',''); setv('np-priority',p.priority);
+    document.getElementById('np-key').placeholder = p.apiKey ? 'saved · leave blank to keep it' : 'none saved';
+    document.getElementById('np-mode').textContent = `editing: ${p.name}`;
+    document.getElementById('np-save').textContent = 'save changes';
+    document.getElementById('np-cancel').style.display = '';
+    document.getElementById('testResult').textContent = '';
+    hideModels();
+    document.getElementById('np-name').scrollIntoView({behavior:'smooth',block:'center'});
+  }
+  function cancelEdit(){
+    editing=null; ['np-name','np-model','np-url','np-key','np-priority'].forEach(id=>setv(id,''));
+    document.getElementById('np-key').placeholder='ollama (or your cloud key)';
+    document.getElementById('np-mode').textContent='add a provider';
+    document.getElementById('np-save').textContent='add provider';
+    document.getElementById('np-cancel').style.display='none';
+    hideModels();
+  }
+  async function saveProvider(){
+    if(!settings) settings={providers:[],appearance:{name:'HERA',accent:'#ffb347'},systemPrompt:'',requestTimeoutMs:60000};
+    const f=providerForm(), res=document.getElementById('testResult');
+    if(!f.name||!f.baseUrl||!f.model){ res.textContent='✗ name, base url and model are needed'; res.style.color='var(--down)'; return; }
+    if(editing===null){
+      settings.providers.push({id:'p'+Date.now(),name:f.name,model:f.model,baseUrl:f.baseUrl,apiKey:f.apiKey||'ollama',enabled:true,
+        priority:Number.isFinite(f.priority)?f.priority:settings.providers.length+1});
+    }else{
+      const p=settings.providers[editing];
+      Object.assign(p,{name:f.name,model:f.model,baseUrl:f.baseUrl,priority:Number.isFinite(f.priority)?f.priority:p.priority});
+      if(f.apiKey) p.apiKey=f.apiKey;
+    }
+    await saveProviders(); cancelEdit();
+    res.textContent='saved ✓'; res.style.color='var(--live)';
+  }
+  async function toggleProvider(i){ settings.providers[i].enabled=!settings.providers[i].enabled; await saveProviders(); }
+  async function removeProvider(i){
+    const p=settings.providers[i]; if(!confirm(`Remove the provider "${p.name}"?`)) return;
+    if(editing===i) cancelEdit(); else if(editing!==null && editing>i) editing--;
+    settings.providers.splice(i,1); await saveProviders();
+  }
+  async function saveProviders(){
+    const r=await saveAll();
+    if(r && r.ok) settings=await r.json();
+    renderProviders();
+  }
+  async function listModels(){
+    const info=document.getElementById('np-models-info');
+    document.getElementById('np-models-bar').style.display='flex';
+    document.getElementById('np-models').style.display='none';
+    info.textContent='asking the provider…'; info.style.color='';
+    try{
+      const r=await (await fetch(`${API}/providers/models`,{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(providerRequest())})).json();
+      if(r.error){ info.textContent='✗ '+r.error; info.style.color='var(--down)'; return; }
+      models=r.models||[]; renderModels();
+    }catch(e){ info.textContent='✗ backend unreachable'; info.style.color='var(--down)'; }
+  }
+  function renderModels(){
+    const box=document.getElementById('np-models'), info=document.getElementById('np-models-info');
+    const freeOnly=document.getElementById('np-free').checked, all=document.getElementById('np-all').checked;
+    const shown=models.filter(m=>(all||m.chat)&&(!freeOnly||m.free||m.local));
+    const nFree=models.filter(m=>m.free||m.local).length, cur=val('np-model');
+    info.textContent=`${shown.length} of ${models.length} models${nFree?` · ${nFree} free or local`:''} · click one to use it`;
+    box.innerHTML = shown.map(m=>`<button type="button" class="${m.id===cur?'sel':''}" data-id="${esc(m.id)}">
+        <span>${esc(m.id)}</span><span>${m.local?'<span class="tag local">local</span>':''}${m.free?'<span class="tag free">free</span>':''}${m.chat?'':'<span class="tag">not chat</span>'}</span></button>`).join('')
+      || '<div style="padding:10px;font-size:12px;color:var(--text-dim)">no models match</div>';
+    box.querySelectorAll('button').forEach(b=>b.onclick=()=>{ setv('np-model',b.dataset.id); renderModels(); });
+    box.style.display='block';
+  }
+  function hideModels(){
+    models=[]; document.getElementById('np-models').style.display='none'; document.getElementById('np-models-bar').style.display='none';
   }
   function fillAppearance(){
     if(!settings) return;
@@ -560,17 +722,11 @@
     document.getElementById('bp-prompt').value=settings.systemPrompt;
   }
   async function testNew(){
-    const p={name:val('np-name'),model:val('np-model'),baseUrl:val('np-url'),apiKey:val('np-key')||'ollama'};
+    const p=providerRequest();
     const res=document.getElementById('testResult'); res.textContent='testing…';
     try{ const r=await (await fetch(`${API}/providers/test`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)})).json();
       res.textContent=(r.ok?'✓ ':'✗ ')+r.detail; res.style.color=r.ok?'var(--live)':'var(--down)';
     }catch(e){ res.textContent='✗ backend unreachable'; res.style.color='var(--down)'; }
-  }
-  async function addProvider(){
-    if(!settings) settings={providers:[],appearance:{name:'HERA',accent:'#ffb347'},systemPrompt:'',requestTimeoutMs:60000};
-    settings.providers.push({id:'p'+Date.now(),name:val('np-name'),model:val('np-model'),
-      baseUrl:val('np-url'),apiKey:val('np-key')||'ollama',enabled:true,priority:settings.providers.length+1});
-    await saveAll(); renderProviders();
   }
   function applyAppearance(){
     document.documentElement.style.setProperty('--phosphor',val('ap-accent'));
