@@ -14,7 +14,8 @@ proposals locally.
 - 🖥️ **Rack-console web UI** — dashboard, chat, settings, integrations
 - 🔌 **Bring your own AI** — anything OpenAI-compatible (Ollama, Groq, OpenAI…)
 - ♻️ **Automatic fallback** — tries providers by priority, moves on when one fails
-- ⚙️ **Configure from the UI** — add, test, and prioritize providers; no file editing
+- ⚙️ **Configure from the UI** — add, edit, test, switch off, and prioritize providers; no file editing
+- 🧭 **Model picker** — lists the models a provider offers your key, with free and local ones tagged
 - 📱 **Works on a phone** — the console collapses to a mobile layout
 - 🎨 **Rebrandable** — change the name and accent color in Settings
 - 🐳 **Approval-gated Docker actions** — start, stop, or restart a known container
@@ -86,7 +87,9 @@ The image is on `ghcr.io/theeromi/hera`, built for both ARM (arm64, Raspberry Pi
    Open `http://<this-machine>:8787`, then **Settings → AI Providers**: point HERA at your Ollama
    (base URL `http://YOUR-OLLAMA-IP:11434/v1`, model e.g. `qwen2.5:14b`, API key `ollama`), press
    **Test**, then **Add provider**. Add a cloud provider with a higher priority number to get
-   automatic fallback.
+   automatic fallback. **List models** shows what a provider offers your key; tick
+   *free and local only* to hide paid ones. **Edit** a saved provider to change its model or
+   address (leave the key blank to keep the saved one).
 
 **Upgrade:** `docker compose pull && docker compose up -d`. Your settings stay in `./data`.
 
@@ -163,6 +166,7 @@ ignored entirely and the UI is the only source of truth.
 | `GET` | `/settings` | Full settings, **including provider API keys** |
 | `PUT` | `/settings` | Replace settings |
 | `POST` | `/providers/test` | Ping one provider — the Settings "Test" button |
+| `POST` | `/providers/models` | The models a provider offers this key — the "List models" button |
 | `POST` | `/chat` | `{ messages: [...] }` → routed completion |
 | `GET`, `POST` | `/conversations` | List or create persistent conversations |
 | `GET`, `DELETE` | `/conversations/:id` | Read or delete a conversation |
